@@ -25,3 +25,11 @@ test('flags missing rows only in the requested year and rejects partial snapshot
   assert.deepEqual(rows.filter(row => row.status === 'MISSING').map(row => row.source_id), ['2']);
   assert.throws(() => reviewSnapshot({ ...snapshot, status: 'partial' }, []));
 });
+
+test('asks for manual linkage only when a legacy row is a candidate', () => {
+  const legacy = { ...existing, source_id: null };
+  assert.deepEqual(reviewSnapshot(snapshot, [legacy])[0].candidate_ids, [8]);
+  assert.equal(reviewSnapshot(snapshot, [legacy])[0].status, 'REVIEW');
+  const unrelated = { ...legacy, title: 'Other race', start_date: '2027-03-01', end_date: '2027-03-01' };
+  assert.equal(reviewSnapshot(snapshot, [unrelated])[0].status, 'NEW');
+});

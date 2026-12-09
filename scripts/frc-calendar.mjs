@@ -27,7 +27,12 @@ export function compare(incoming,existing,fields=['title','start_date','end_date
  const seen=new Set();const result=[];
  for(const row of incoming){
   seen.add(row.source_id);const old=byId.get(row.source_id);
-  if(!old){const candidates=existing.filter(e=>e.source==='frc'&&!e.source_id);result.push({status:candidates.length?'REVIEW':'NEW',incoming:row,candidate_ids:candidates.filter(e=>e.start_date===row.start_date||e.title.toLowerCase()===row.title.toLowerCase()).map(e=>e.id)});continue;}
+  if(!old){
+   const candidateIds=existing.filter(e=>e.source==='frc'&&!e.source_id &&
+    (e.start_date===row.start_date||e.title.toLowerCase()===row.title.toLowerCase())).map(e=>e.id);
+   result.push({status:candidateIds.length?'REVIEW':'NEW',incoming:row,candidate_ids:candidateIds});
+   continue;
+  }
   const changes=fields.filter(k=>(old[k]??'')!==(row[k]??'')).map(k=>({field:k,before:old[k],after:row[k]}));
   result.push({status:changes.length?'UPDATED':'UNCHANGED',competition_id:old.id,incoming:row,changes});
  }
