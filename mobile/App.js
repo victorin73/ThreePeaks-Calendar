@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { signIn, supabase } from './supabase';
 
@@ -153,13 +154,23 @@ function Calendar() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <View style={styles.header}>
-        <View style={styles.brand}>
-          <View style={[styles.band, styles.turquoise]} />
-          <View style={[styles.band, styles.orange]} />
-          <View style={[styles.band, styles.red]} />
+      <LinearGradient colors={['#007d88', '#00a9b5', '#f28a00', '#ef304b']}
+        locations={[0, 0.23, 0.52, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.35 }}
+        style={styles.brandHeader}>
+        <View style={styles.brandPanel}>
+          <View style={styles.brandTitle}>
+            <Image source={require('./assets/header-mark.png')} style={styles.brandMark} />
+            <Text accessibilityRole="header" style={styles.heading}>
+              <Text style={styles.paths}>3</Text><Text style={styles.peaks}>PEAKS</Text> Calendar
+            </Text>
+          </View>
+          <Text style={styles.tagline}>
+            2027 · <Text style={styles.paths}>3 PATHS.</Text>{' '}
+            <Text style={styles.one}>ONE</Text>{' '}<Text style={styles.passion}>PASSION.</Text>
+          </Text>
         </View>
-        <Text style={styles.heading}>3PEAKS Calendar</Text>
+      </LinearGradient>
+      <View style={styles.header}>
         <Pressable onPress={authenticate} disabled={signingIn || saving} accessibilityRole="button">
           <Text style={styles.link}>{signingIn ? 'Se conecteaza…' : session ? 'Deconectare' : 'Conectare cu Google'}</Text>
         </Pressable>
@@ -208,17 +219,21 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#f1f5f3' },
   header: { padding: 18, gap: 12, backgroundColor: '#123d42' },
-  brand: { flexDirection: 'row', gap: 4, width: 110 },
-  band: { height: 4, flex: 1, borderRadius: 2 },
-  turquoise: { backgroundColor: '#00c4d2' },
-  orange: { backgroundColor: '#ff8900' },
-  red: { backgroundColor: '#ff304b' },
+  brandHeader: { padding: 16, borderBottomWidth: 5, borderBottomColor: '#ef304b' },
+  brandPanel: { alignSelf: 'flex-start', maxWidth: '100%', padding: 12, borderRadius: 14, backgroundColor: 'rgba(9,30,40,0.30)' },
+  brandTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  brandMark: { width: 48, height: 30, resizeMode: 'contain' },
+  tagline: { marginTop: 6, color: '#fff', fontSize: 13, fontWeight: '700' },
+  paths: { color: '#43e4ef' },
+  peaks: { color: '#ff5158' },
+  one: { color: '#ffba45' },
+  passion: { color: '#ff6577' },
   onDark: { color: '#fff' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   nameField: { flex: 1 },
   nameButton: { backgroundColor: '#ffb338', borderRadius: 8, padding: 10 },
   nameButtonText: { color: '#123d42', fontWeight: '700' },
-  heading: { fontSize: 26, fontWeight: '700', color: '#fff' },
+  heading: { flexShrink: 1, fontSize: 23, fontWeight: '800', color: '#fff' },
   link: { color: '#56e4eb', fontWeight: '600', minHeight: 40, textAlignVertical: 'center' },
   search: { backgroundColor: '#eef3f1', borderRadius: 8, padding: 12, color: '#19343b' },
   list: { padding: 14, gap: 10 },
