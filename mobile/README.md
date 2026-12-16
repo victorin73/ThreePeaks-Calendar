@@ -16,3 +16,7 @@ Pentru autentificarea Google, adauga exact `threepeakscalendar://auth/callback` 
 ```sh
 npm run check
 ```
+
+## Membrii familiei si numele afisate
+
+Aplica migrarea `supabase/migrations/20261217010000_family_display_names.sql` in proiectul Supabase al calendarului. Asociaza conturile autorizate cu profilurile lor in `family_users`, folosind cate un identificator stabil pentru fiecare membru. Web si Android afiseaza profilurile autorizate. Campul **Nume afisat** schimba eticheta profilului curent si pastreaza identificatorul folosit de selectiile de concurs.

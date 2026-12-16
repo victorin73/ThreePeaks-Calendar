@@ -3,13 +3,16 @@ import { AppState, FlatList, Pressable, StyleSheet, Text, TextInput, View } from
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { signIn, supabase } from './supabase';
 
-const people = ['Vic', 'Cata', 'Mihai', 'Ana'];
+const defaultNames = { vic: 'Vic', cata: 'Cata', mihai: 'Mihai', ana: 'Ana' };
 const selectionKey = (competitionId, member) => competitionId + '|' + member;
 const isActive = event => !['cancelled', 'postponed'].includes(event.status);
 
 function Calendar() {
   const [session, setSession] = useState(null);
   const [member, setMember] = useState(null);
+  const [names, setNames] = useState(defaultNames);
+  const [rosterReady, setRosterReady] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const [events, setEvents] = useState([]);
   const [selections, setSelections] = useState({});
   const [query, setQuery] = useState('');
@@ -37,6 +40,14 @@ function Calendar() {
       if (current !== request.current) return;
       setMember(profile.data);
       if (!profile.data) return;
+      const roster = await supabase.rpc('calendar_family_members');
+      if (current !== request.current) return;
+      if (!roster.error) {
+        setRosterReady(true);
+        setNames({ ...defaultNames, ...Object.fromEntries(roster.data.map(row => [row.member_id, row.display_name])) });
+      } else if (roster.error.code !== 'PGRST202') {
+        throw roster.error;
+      }
       const choices = await supabase.from('race_selections').select('race_id,competition_id,member_id,selected');
       if (choices.error) throw choices.error;
       if (current !== request.current) return;
@@ -67,13 +78,15 @@ function Calendar() {
 
   useEffect(() => {
     setMember(null);
+    setNames(defaultNames);
+    setRosterReady(false);
+    setNameDraft('');
     setSelections({});
     refresh();
     return () => { request.current++; };
   }, [refresh]);
 
-  async function toggle(event, person) {
-    const memberId = person.toLowerCase();
+  async function toggle(event, memberId) {
     if (savingRef.current || refreshing || !isActive(event) ||
         !member || (member.role !== 'admin' && member.member_id !== memberId)) return;
     savingRef.current = true;
@@ -90,6 +103,25 @@ function Calendar() {
       });
       if (saveError) throw saveError;
       setSelections(previous => ({ ...previous, [key]: selected }));
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function rename() {
+    const name = nameDraft.trim();
+    if (!member || !name || savingRef.current || refreshing) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const { error: renameError } = await supabase.rpc('calendar_set_display_name', { new_name: name });
+      if (renameError) throw renameError;
+      setNames(previous => ({ ...previous, [member.member_id]: name }));
+      setNameDraft('');
     } catch (problem) {
       setError(problem.message);
     } finally {
@@ -122,12 +154,26 @@ function Calendar() {
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.header}>
+        <View style={styles.brand}>
+          <View style={[styles.band, styles.turquoise]} />
+          <View style={[styles.band, styles.orange]} />
+          <View style={[styles.band, styles.red]} />
+        </View>
         <Text style={styles.heading}>3PEAKS Calendar</Text>
         <Pressable onPress={authenticate} disabled={signingIn || saving} accessibilityRole="button">
           <Text style={styles.link}>{signingIn ? 'Se conecteaza…' : session ? 'Deconectare' : 'Conectare cu Google'}</Text>
         </Pressable>
-        {session && !member && !refreshing && !error && <Text>Contul asteapta activarea profilului.</Text>}
+        {session && !member && !refreshing && !error && <Text style={styles.onDark}>Contul asteapta activarea profilului.</Text>}
         {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+        {member && rosterReady && <View style={styles.nameRow}>
+          <TextInput value={nameDraft} onChangeText={setNameDraft} maxLength={32}
+            placeholder={names[member.member_id] ?? 'Nume afisat'} placeholderTextColor="#49636b"
+            accessibilityLabel="Nume afisat" style={[styles.search, styles.nameField]} />
+          <Pressable onPress={rename} disabled={!nameDraft.trim() || saving || refreshing}
+            accessibilityRole="button" style={styles.nameButton}>
+            <Text style={styles.nameButtonText}>Salveaza numele</Text>
+          </Pressable>
+        </View>}
         <TextInput value={query} onChangeText={setQuery} placeholder="Cauta o cursa, disciplina sau locatie"
           accessibilityLabel="Cauta in calendar" style={styles.search} />
       </View>
@@ -140,12 +186,11 @@ function Calendar() {
             <Text style={styles.title}>{item.title}</Text>
             <Text>{[item.discipline, item.location].filter(Boolean).join(' · ')}</Text>
             {!isActive(item) && <Text style={styles.error}>{item.status === 'cancelled' ? 'Anulata' : 'Amanata'}</Text>}
-            {member && <View style={styles.people}>{people.map(person => {
-              const id = person.toLowerCase();
+            {member && <View style={styles.people}>{Object.entries(names).map(([id, person]) => {
               const checked = Boolean(selections[selectionKey(item.id, id)]);
               const disabled = refreshing || saving || !isActive(item) || (member.role !== 'admin' && member.member_id !== id);
-              return <Pressable key={person} accessibilityRole="checkbox" accessibilityLabel={person + ', ' + item.title}
-                accessibilityState={{ checked, disabled }} disabled={disabled} onPress={() => toggle(item, person)}
+              return <Pressable key={id} accessibilityRole="checkbox" accessibilityLabel={person + ', ' + item.title}
+                accessibilityState={{ checked, disabled }} disabled={disabled} onPress={() => toggle(item, id)}
                 style={[styles.chip, checked && styles.checked, disabled && styles.disabled]}>
                 <Text style={checked ? styles.checkedText : null}>{person}</Text>
               </Pressable>;
@@ -162,18 +207,28 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#f1f5f3' },
-  header: { padding: 18, gap: 12, backgroundColor: '#fff' },
-  heading: { fontSize: 26, fontWeight: '700', color: '#123d42' },
-  link: { color: '#176b65', fontWeight: '600', minHeight: 40, textAlignVertical: 'center' },
+  header: { padding: 18, gap: 12, backgroundColor: '#123d42' },
+  brand: { flexDirection: 'row', gap: 4, width: 110 },
+  band: { height: 4, flex: 1, borderRadius: 2 },
+  turquoise: { backgroundColor: '#00c4d2' },
+  orange: { backgroundColor: '#ff8900' },
+  red: { backgroundColor: '#ff304b' },
+  onDark: { color: '#fff' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  nameField: { flex: 1 },
+  nameButton: { backgroundColor: '#ffb338', borderRadius: 8, padding: 10 },
+  nameButtonText: { color: '#123d42', fontWeight: '700' },
+  heading: { fontSize: 26, fontWeight: '700', color: '#fff' },
+  link: { color: '#56e4eb', fontWeight: '600', minHeight: 40, textAlignVertical: 'center' },
   search: { backgroundColor: '#eef3f1', borderRadius: 8, padding: 12, color: '#19343b' },
   list: { padding: 14, gap: 10 },
   card: { backgroundColor: '#fff', padding: 14, borderRadius: 12, gap: 6 },
   date: { color: '#176b65', fontWeight: '600' },
   title: { fontSize: 17, fontWeight: '600', color: '#19343b' },
-  error: { color: '#a32b18' },
+  error: { color: '#a32b18', backgroundColor: '#fff0ed', borderRadius: 6, padding: 5 },
   people: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
   chip: { paddingHorizontal: 10, paddingVertical: 10, borderRadius: 8, backgroundColor: '#eef3f1' },
-  checked: { backgroundColor: '#176b65' },
+  checked: { backgroundColor: '#007783' },
   checkedText: { color: '#fff' },
   disabled: { opacity: 0.62 },
 });
