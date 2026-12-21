@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, FlatList, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import CalendarOverview, { dateKey, memberColor, shiftMonth } from './CalendarOverview';
@@ -9,7 +9,127 @@ const defaultNames = { vic: 'Vic', cata: 'Cata', mihai: 'Mihai', ana: 'Ana' };
 const selectionKey = (competitionId, member) => competitionId + '|' + member;
 const isActive = event => !['cancelled', 'postponed'].includes(event.status);
 
+
+const fields = [
+  ['title', 'Denumire *'], ['start_date', 'Data start * (AAAA-LL-ZZ)'],
+  ['end_date', 'Data final (AAAA-LL-ZZ)'], ['location', 'Locatie'], ['organizer', 'Organizator'],
+  ['discipline', 'Disciplina *', ['Sosea','MTB XCO','MTB XCO / XCC','MTB XCM','MTB XCE','MTB','Ciclocros','Gravel','Pista','Triatlon','Duatlon','Cros Duatlon','Eveniment']],
+  ['competition_type', 'Tip *', ['CN','CR','Amator','Balcanice','Europene','Mondiale','Eveniment']],
+  ['categories', 'Categorii (ex. U17, U19)'], ['stage_number', 'Etapa CR'],
+  ['status', 'Status', ['scheduled','postponed','cancelled']],
+  ['source_url', 'Link oficial'], ['map', 'Link Google Maps / Waze'], ['description', 'Observatii'],
+];
+const statusNames = { scheduled: 'Programata', postponed: 'Amanata', cancelled: 'Anulata' };
+const mapLine = /(?:^|\n)Navigatie: (https?:\/\/\S+)$/i;
+
+function draftFor(event) {
+  const values = Object.fromEntries(fields.map(([key]) => [key, String(event[key] ?? '')]));
+  values.status ||= 'scheduled';
+  values.categories = (event.categories ?? []).join(', ');
+  values.map = values.description.match(mapLine)?.[1] ?? '';
+  values.description = values.description.replace(mapLine, '');
+  return values;
+}
+
+function racePayload(draft) {
+  const data = Object.fromEntries(fields.map(([key]) => [key, draft[key].trim()]));
+  const valid = value => /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString().slice(0, 10) === value;
+  if (!data.title || !data.discipline || !data.competition_type) throw Error('Completeaza campurile obligatorii.');
+  if (!valid(data.start_date) || (data.end_date && (!valid(data.end_date) || data.end_date < data.start_date)))
+    throw Error('Verifica datele si ordinea lor. Exemplu 2027-04-24.');
+  if (data.stage_number && !/^[1-9]\d*$/.test(data.stage_number)) throw Error('Etapa trebuie sa fie un numar pozitiv.');
+  for (const link of [data.source_url, data.map]) {
+    if (!link) continue;
+    try {
+      if (!/^https?:\/\/\S+$/i.test(link) || !new URL(link).hostname) throw Error();
+    } catch { throw Error('Verifica linkurile. Foloseste https:// sau http://.'); }
+  }
+  // Keep navigation visible to web clients without requiring a new column.
+  if (data.map) data.description = [data.description, 'Navigatie: ' + data.map].filter(Boolean).join('\n');
+  delete data.map;
+  data.end_date ||= null;
+  data.source_url ||= null;
+  data.stage_number = Number(data.stage_number) || null;
+  data.categories = [...new Set(data.categories.split(',').map(s => s.trim()).filter(Boolean))];
+  return data;
+}
+
+function warningsFor(events, data, id) {
+  const normalize = value => value.trim().toLowerCase().replace(/\s+/g, ' ');
+  return events.filter(e => e.id !== id && e.start_date <= (data.end_date || data.start_date)
+    && data.start_date <= (e.end_date || e.start_date)).map(e =>
+      (normalize(e.title) === normalize(data.title) ? 'Posibil duplicat' : 'Suprapunere') + ' • ' + e.title + ' • ' + e.start_date);
+}
+
+function RaceEditor({ event, events, close, done }) {
+  const [draft, setDraft] = useState(() => draftFor(event));
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const editing = event.id != null;
+
+  async function persist(data) {
+    if (lock.current || (editing && event.source !== 'manual')) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      const table = supabase.from('competitions');
+      const query = editing
+        ? (data ? table.update(data) : table.delete()).eq('id', event.id).eq('source', 'manual')
+        : table.insert({ ...data, source: 'manual' });
+      const result = await query.select('id').single();
+      if (result.error) throw result.error;
+      done(data ? 'Competitie salvata' : 'Competitie stearsa');
+    } catch (error) {
+      Alert.alert('Operatia nu a fost confirmata', error.message + '\nVerifica lista inainte sa reincerci.');
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function save() {
+    let data;
+    try { data = racePayload(draft); }
+    catch (error) { Alert.alert('Verifica formularul', error.message); return; }
+    const warnings = warningsFor(events, data, event.id);
+    if (!warnings.length) return persist(data);
+    Alert.alert('Verifica alte curse din interval', warnings.join('\n'), [
+      { text: 'Inapoi', style: 'cancel' }, { text: 'Salveaza oricum', onPress: () => persist(data) },
+    ]);
+  }
+
+  return <Modal visible animationType="slide" onRequestClose={() => { if (!lock.current) close(); }}>
+    <SafeAreaView style={styles.screen}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detail}>
+      <Text style={styles.title}>{editing ? 'Editare competitie' : 'Adauga competitie'}</Text>
+      {fields.map(([key, label, options]) => <View key={key}>
+        <Text style={styles.date}>{label}</Text>
+        {options ? <View style={styles.people}>{[...new Set([...options, draft[key]].filter(Boolean))].map(value =>
+          <Pressable key={value} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: draft[key] === value }}
+            style={[styles.chip, draft[key] === value && styles.checked]}
+            onPress={() => setDraft({ ...draft, [key]: value })}>
+            <Text style={draft[key] === value && styles.checkedText}>{statusNames[value] || value}</Text>
+          </Pressable>)}</View> :
+          <TextInput value={draft[key]} editable={!busy} accessibilityLabel={label} multiline={key === 'description'}
+            maxLength={key === 'title' ? 250 : undefined} autoCapitalize="none" autoCorrect={false}
+            style={{ borderWidth: 1, borderColor: '#98adb1', borderRadius: 8, padding: 10, color: '#14343b', backgroundColor: 'white' }}
+            onChangeText={value => setDraft(previous => ({ ...previous, [key]: value }))} />}
+      </View>)}
+      <Pressable accessibilityRole="button" disabled={busy} style={[styles.chip, styles.checked]} onPress={save}>
+        <Text style={styles.checkedText}>{busy ? 'Se proceseaza…' : 'Salveaza'}</Text>
+      </Pressable>
+      <Pressable disabled={busy} style={styles.chip} onPress={close}><Text>Renunta</Text></Pressable>
+      {editing && <Pressable disabled={busy} style={styles.chip} onPress={() =>
+        Alert.alert('Stergi competitia?', event.title + '\nSelectiile familiei pot fi pierdute.', [
+          { text: 'Renunta', style: 'cancel' }, { text: 'Sterge', style: 'destructive', onPress: () => persist(null) },
+        ])}><Text style={styles.error}>Sterge competitia</Text></Pressable>}
+    </ScrollView>
+  </SafeAreaView></Modal>;
+}
+
 function Calendar() {
+  const [editor, setEditor] = useState(null);
   const [session, setSession] = useState(null);
   const [member, setMember] = useState(null);
   const [names, setNames] = useState(defaultNames);
@@ -88,6 +208,7 @@ function Calendar() {
   }, []);
 
   useEffect(() => {
+    setEditor(null);
     setMember(null);
     setNames(defaultNames);
     setRosterReady(false);
@@ -246,6 +367,7 @@ function Calendar() {
         <TextInput value={query} onChangeText={setQuery} placeholder="Cauta o cursa, disciplina sau locatie"
           accessibilityLabel="Cauta in calendar" style={styles.search} />
         <View style={styles.controls}>
+          {member?.role === 'admin' && !saving && !refreshing && chip('+ Adauga competitie', true, () => setEditor({}))}
           {['Lista', 'Detalii', 'Calendar'].map(mode => chip(mode, view === mode, () => setView(mode)))}
           {chip('Filtre' + (filterCount ? ' · ' + filterCount : ''), showFilters, () => setShowFilters(current => !current))}
         </View>
@@ -303,19 +425,28 @@ function Calendar() {
             })}</View>}
           </View>
         )} />
+      {editor && member?.role === 'admin' && <RaceEditor event={editor} events={events}
+        close={() => setEditor(null)} done={message => {
+          setEditor(null);
+          refresh();
+          Alert.alert(message);
+        }} />}
       <Modal visible={Boolean(detail)} animationType="slide" onRequestClose={() => setDetail(null)}>
         {detail && <SafeAreaView style={styles.screen}>
           <ScrollView contentContainerStyle={styles.detail}>
             <Text style={styles.title}>{detail.title}</Text>
             <Text>{[detail.start_date, detail.end_date !== detail.start_date && detail.end_date].filter(Boolean).join(' – ')}</Text>
             <Text>{[detail.discipline, detail.competition_type, detail.location].filter(Boolean).join(' · ')}</Text>
-            <Text>{detail.description?.replace(/<[^>]*>/g, ' ').trim() || 'Program nepublicat'}</Text>
+            <Text>{detail.description?.replace(mapLine, '').replace(/<[^>]*>/g, ' ').trim() || 'Program nepublicat'}</Text>
             {destination && <View style={styles.controls}>
               {chip('Google Maps', false, () => openLink('https://www.google.com/maps/dir/?api=1&destination=' + destination))}
               {chip('Waze', false, () => openLink('https://waze.com/ul?ll=' + destination + '&navigate=yes'))}
             </View>}
             {/^https?:\/\//i.test(detail.source_url ?? '') && chip('Sursa oficiala', false, () =>
               openLink(detail.source_url))}
+            {detail.description?.match(mapLine) && chip('Navigatie', false, () => openLink(detail.description.match(mapLine)[1]))}
+            {member?.role === 'admin' && detail.source === 'manual' && !saving && !refreshing &&
+              chip('Editeaza competitia', true, () => { setEditor(detail); setDetail(null); })}
             {chip('Inchide', false, () => setDetail(null))}
           </ScrollView>
         </SafeAreaView>}
