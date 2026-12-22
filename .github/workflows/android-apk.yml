@@ -1,7 +1,7 @@
 name: Build Android test APK
 on:
   push:
-    branches: [android-mvp, feature/android-manual-competitions]
+    branches: [android-mvp, feature/calendar-rsvp]
   workflow_dispatch:
 
 permissions:
