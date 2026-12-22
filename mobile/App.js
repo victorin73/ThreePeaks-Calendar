@@ -10,6 +10,19 @@ const selectionKey = (competitionId, member) => competitionId + '|' + member;
 const isActive = event => !['cancelled', 'postponed'].includes(event.status);
 
 
+const answers = { none: 'Fara selectie', interested: 'Ma intereseaza', going: 'Particip', declined: 'Nu particip' };
+const emptyReply = { intent: 'none', registered: false };
+function readReply(row) {
+  return { intent: row.selected ? 'going' : row.rsvp_other || 'none', registered: !!row.registered };
+}
+function writeReply({ intent, registered }) {
+  return { selected: intent === 'going', rsvp_other: ['interested', 'declined'].includes(intent) ? intent : null, registered };
+}
+function matchesReply(reply, value) {
+  return value === 'registered' ? reply.registered : value === 'pending'
+    ? reply.intent === 'going' && !reply.registered : reply.intent === value;
+}
+
 const fields = [
   ['title', 'Denumire *'], ['start_date', 'Data start * (AAAA-LL-ZZ)'],
   ['end_date', 'Data final (AAAA-LL-ZZ)'], ['location', 'Locatie'], ['organizer', 'Organizator'],
@@ -140,6 +153,9 @@ function Calendar() {
   const [query, setQuery] = useState('');
   const [view, setView] = useState('Lista');
   const [showFilters, setShowFilters] = useState(false);
+  const [draftFilters, setDraftFilters] = useState({});
+  const [picker, setPicker] = useState(null);
+  const [extended, setExtended] = useState(false);
   const [filters, setFilters] = useState({});
   const [showProfile, setShowProfile] = useState(false);
   const [months, setMonths] = useState(1);
@@ -179,12 +195,17 @@ function Calendar() {
       } else if (roster.error.code !== 'PGRST202') {
         throw roster.error;
       }
-      const choices = await supabase.from('race_selections').select('race_id,competition_id,member_id,selected');
+      const columns = 'race_id,competition_id,member_id,selected';
+      let choices = await supabase.from('race_selections').select(columns + ',rsvp_other,registered');
+      const available = !['42703','PGRST204'].includes(choices.error?.code);
+      if (!available) choices = await supabase.from('race_selections').select(columns);
+      if (current !== request.current) return;
+      setExtended(available);
       if (choices.error) throw choices.error;
       if (current !== request.current) return;
       const legacyIds = new Map(calendar.data.filter(event => event.legacy_key).map(event => [event.legacy_key, event.id]));
       setSelections(Object.fromEntries(choices.data.map(row => [
-        selectionKey(row.competition_id ?? legacyIds.get(row.race_id) ?? row.race_id, row.member_id), row.selected,
+        selectionKey(row.competition_id ?? legacyIds.get(row.race_id) ?? row.race_id, row.member_id), readReply(row),
       ])));
     } catch (problem) {
       if (current === request.current) setError(problem.message);
@@ -213,30 +234,36 @@ function Calendar() {
     setNames(defaultNames);
     setRosterReady(false);
     setNameDraft('');
+    setPicker(null);
+    setExtended(false);
+    setFilters({});
+    setShowFilters(false);
     setSelections({});
     refresh();
     return () => { request.current++; };
   }, [refresh]);
 
-  async function toggle(event, memberId) {
+  async function saveReply(event, memberId, reply) {
     if (savingRef.current || refreshing || !isActive(event) ||
         !member || (member.role !== 'admin' && member.member_id !== memberId)) return;
     savingRef.current = true;
     setSaving(true);
     setError('');
     const key = selectionKey(event.id, memberId);
-    const selected = !selections[key];
+    const generation = request.current;
     try {
       const { error: saveError } = await supabase.from('race_selections').upsert({
         race_id: event.legacy_key || event.id,
         competition_id: event.id,
         member_id: memberId,
-        selected,
+        ...(extended ? writeReply(reply) : { selected: reply.intent === 'going' }),
       });
       if (saveError) throw saveError;
-      setSelections(previous => ({ ...previous, [key]: selected }));
+      if (generation !== request.current) return;
+      setPicker(null);
+      setSelections(previous => ({ ...previous, [key]: reply }));
     } catch (problem) {
-      setError(problem.message);
+      if (generation === request.current) Alert.alert('Participarea nu a fost salvata', problem.message);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -279,12 +306,21 @@ function Calendar() {
     }
   }
 
-  const participants = event => Object.keys(names).filter(id => selections[selectionKey(event.id, id)]);
-  const filterFields = [['competition_type', 'Tip'], ['discipline', 'Disciplina'], ['member', 'Sportiv']];
   const search = query.trim().toLowerCase();
-  const filtered = events.filter(event =>
-    (!search || [event.title, event.discipline, event.location].some(value => value?.toLowerCase().includes(search))) &&
-    filterFields.every(([key]) => !filters[key] || (key === 'member' ? participants(event).includes(filters[key]) : event[key] === filters[key])));
+  const replyOf = (event, id) => selections[selectionKey(event.id, id)] || emptyReply;
+  const participants = event => Object.keys(names).filter(id => replyOf(event, id).intent === 'going');
+  const statusOptions = { ...answers, registered: 'Inscris', pending: 'Particip, neinscris' };
+  const filterFields = [['competition_type', 'Tip'], ['discipline', 'Disciplina'], ['member', 'Sportiv']];
+  if (extended && member) filterFields.push(['reply', 'Participare']);
+  const filtered = events.filter(event => {
+    if (search && ![event.title, event.discipline, event.location].some(value => value?.toLowerCase().includes(search))) return false;
+    if (view !== 'Lista') return true;
+    if (filters.competition_type && event.competition_type !== filters.competition_type) return false;
+    if (filters.discipline && event.discipline !== filters.discipline) return false;
+    if (filters.reply) return (filters.member ? [filters.member] : Object.keys(names))
+      .some(id => matchesReply(replyOf(event, id), filters.reply));
+    return !filters.member || participants(event).includes(filters.member);
+  });
   const planned = events.filter(event => isActive(event) && participants(event).length);
   const today = dateKey(new Date());
   const next = planned.find(event => (event.end_date || event.start_date) >= today);
@@ -368,23 +404,28 @@ function Calendar() {
           accessibilityLabel="Cauta in calendar" style={styles.search} />
         <View style={styles.controls}>
           {member?.role === 'admin' && !saving && !refreshing && chip('+ Adauga competitie', true, () => setEditor({}))}
-          {['Lista', 'Detalii', 'Calendar'].map(mode => chip(mode, view === mode, () => setView(mode)))}
-          {chip('Filtre' + (filterCount ? ' · ' + filterCount : ''), showFilters, () => setShowFilters(current => !current))}
+          {['Lista', 'Detalii', 'Calendar'].map(mode => chip(mode, view === mode, () => { setShowFilters(false); setView(mode); }))}
+          {view === 'Lista' && chip('Filtre' + (filterCount ? ' (' + filterCount + ')' : ''), showFilters, () => {
+            setDraftFilters(filters);
+            setShowFilters(current => !current);
+          })}
         </View>
-        {filterCount > 0 && <View style={styles.controls}>
-          {filterFields.filter(([key]) => filters[key]).map(([key]) =>
-            chip((key === 'member' ? names[filters[key]] : filters[key]) + ' ×', true,
-              () => setFilters(current => ({ ...current, [key]: null })), key))}
-        </View>}
-        {showFilters && filterFields.filter(([key]) => key !== 'member' || member).map(([key, title]) => {
-          const values = key === 'member' ? Object.keys(names) : [...new Set(events.map(event => event[key]).filter(Boolean))].sort();
-          return <View key={key}>
-            <Text style={styles.onDark}>{title}</Text>
-            <View style={styles.controls}>{[null, ...values].map(value =>
-              chip(value === null ? 'Toate' : key === 'member' ? names[value] : value,
-                (filters[key] ?? null) === value, () => setFilters(current => ({ ...current, [key]: value })), value ?? 'all'))}</View>
-          </View>;
-        })}
+        {view === 'Lista' && showFilters && <>
+          {filterFields.filter(([key]) => key !== 'member' || member).map(([key, title]) => {
+            const values = key === 'member' ? Object.keys(names) : key === 'reply' ? Object.keys(statusOptions)
+              : [...new Set(events.map(event => event[key]).filter(Boolean))].sort();
+            return <View key={key}>
+              <Text style={styles.onDark}>{title}</Text>
+              <View style={styles.controls}>{[null, ...values].map(value =>
+                chip(value === null ? 'Toate' : key === 'member' ? names[value] : key === 'reply' ? statusOptions[value] : value,
+                  (draftFilters[key] ?? null) === value, () => setDraftFilters(current => ({ ...current, [key]: value })), value ?? 'all'))}</View>
+            </View>;
+          })}
+          <View style={styles.controls}>
+            {chip('Aplica filtre', true, () => { setFilters(draftFilters); setShowFilters(false); })}
+            {chip('Reseteaza filtre', false, () => { setFilters({}); setDraftFilters({}); setShowFilters(false); })}
+          </View>
+        </>}
       </View>
       {view === 'Calendar' && <>
         <View style={styles.controls}>
@@ -411,20 +452,40 @@ function Calendar() {
             </Pressable>
             <Text>{[item.discipline, item.location].filter(Boolean).join(' · ')}</Text>
             {!isActive(item) && <Text style={styles.error}>{item.status === 'cancelled' ? 'Anulata' : 'Amanata'}</Text>}
-            {member && view === 'Lista' && participants(item).length > 0 && <View style={styles.people}>
-              {participants(item).map(id => <Text key={id} style={[styles.participant, { backgroundColor: memberColor(id, names) }]}>{names[id]}</Text>)}
-            </View>}
-            {member && view !== 'Lista' && <View style={styles.people}>{Object.entries(names).map(([id, person]) => {
-              const checked = Boolean(selections[selectionKey(item.id, id)]);
+            {member && <View style={styles.people}>{Object.entries(names).map(([id, person]) => {
+              const reply = replyOf(item, id);
+              const going = reply.intent === 'going';
               const disabled = refreshing || saving || !isActive(item) || (member.role !== 'admin' && member.member_id !== id);
-              return <Pressable key={id} accessibilityRole="checkbox" accessibilityLabel={person + ', ' + item.title}
-                accessibilityState={{ checked, disabled }} disabled={disabled} onPress={() => toggle(item, id)}
-                style={[styles.chip, checked && { backgroundColor: memberColor(id, names) }, disabled && styles.disabled]}>
-                <Text style={checked ? styles.checkedText : null}>{person}</Text>
+              if (view === 'Lista' && reply.intent === 'none' && !reply.registered && id !== member.member_id) return null;
+              const label = person + (reply.intent === 'none' ? (disabled ? '' : ' +') : ' · ' + answers[reply.intent])
+                + (reply.registered ? ' · Inscris' : '');
+              return <Pressable key={id} accessibilityRole="button" accessibilityLabel={label + ', ' + item.title}
+                accessibilityState={{ disabled }} disabled={disabled}
+                onPress={() => extended ? setPicker({ item, id, reply }) :
+                  saveReply(item, id, { intent: going ? 'none' : 'going', registered: false })}
+                style={[styles.chip, going && { backgroundColor: memberColor(id, names) }, disabled && styles.disabled]}>
+                <Text style={going ? styles.checkedText : null}>{label}</Text>
               </Pressable>;
             })}</View>}
           </View>
         )} />
+      {picker && member && <Modal transparent animationType="fade" onRequestClose={() => !saving && setPicker(null)}>
+        <View style={{ flex: 1, justifyContent: 'center', padding: 22, backgroundColor: '#001c24aa' }}>
+          <ScrollView style={{ flexGrow: 0, borderRadius: 16, backgroundColor: 'white' }} contentContainerStyle={styles.detail}>
+            <Text style={styles.title}>{names[picker.id]} · {picker.item.title}</Text>
+            <Text>Participare</Text>
+            {Object.entries(answers).map(([intent, label]) => chip(label, picker.reply.intent === intent,
+              () => !saving && setPicker({ ...picker, reply: { ...picker.reply, intent } })))}
+            <Text>Inscrierea se face la organizator.</Text>
+            {chip(picker.reply.registered ? '✓ Inscris' : 'Marcheaza ca inscris', picker.reply.registered,
+              () => !saving && setPicker({ ...picker, reply: { ...picker.reply, registered: !picker.reply.registered } }))}
+            <View style={styles.people}>
+              {chip(saving ? 'Se salveaza…' : 'Salveaza', true, () => saveReply(picker.item, picker.id, picker.reply))}
+              {chip('Renunta', false, () => !saving && setPicker(null))}
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>}
       {editor && member?.role === 'admin' && <RaceEditor event={editor} events={events}
         close={() => setEditor(null)} done={message => {
           setEditor(null);
