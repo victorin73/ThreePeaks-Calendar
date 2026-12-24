@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import FrcReview from './FrcReview';
 import CalendarOverview, { dateKey, memberColor, shiftMonth } from './CalendarOverview';
 import { signIn, supabase } from './supabase';
 
@@ -142,6 +143,7 @@ function RaceEditor({ event, events, close, done }) {
 }
 
 function Calendar() {
+  const [showFrc, setShowFrc] = useState(false);
   const [editor, setEditor] = useState(null);
   const [session, setSession] = useState(null);
   const [member, setMember] = useState(null);
@@ -230,6 +232,7 @@ function Calendar() {
 
   useEffect(() => {
     setEditor(null);
+    setShowFrc(false);
     setMember(null);
     setNames(defaultNames);
     setRosterReady(false);
@@ -403,6 +406,7 @@ function Calendar() {
         <TextInput value={query} onChangeText={setQuery} placeholder="Cauta o cursa, disciplina sau locatie"
           accessibilityLabel="Cauta in calendar" style={styles.search} />
         <View style={styles.controls}>
+          {member?.role === 'admin' && !saving && !refreshing && chip('Actualizare calendar FRC', false, () => setShowFrc(true))}
           {member?.role === 'admin' && !saving && !refreshing && chip('+ Adauga competitie', true, () => setEditor({}))}
           {['Lista', 'Detalii', 'Calendar'].map(mode => chip(mode, view === mode, () => { setShowFilters(false); setView(mode); }))}
           {view === 'Lista' && chip('Filtre' + (filterCount ? ' (' + filterCount + ')' : ''), showFilters, () => {
@@ -486,6 +490,8 @@ function Calendar() {
           </ScrollView>
         </View>
       </Modal>}
+      {showFrc && member?.role === 'admin' && <FrcReview initialYear={month.getFullYear()}
+        close={() => { setShowFrc(false); refresh(); }} />}
       {editor && member?.role === 'admin' && <RaceEditor event={editor} events={events}
         close={() => setEditor(null)} done={message => {
           setEditor(null);

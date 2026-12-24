@@ -1,7 +1,7 @@
 name: Build Android test APK
 on:
   push:
-    branches: [android-mvp, feature/calendar-rsvp]
+    branches: [android-mvp, feature/android-frc-refresh]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - run: node --test frcDates.test.mjs
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
       - run: ./gradlew :app:assembleRelease --console=plain
