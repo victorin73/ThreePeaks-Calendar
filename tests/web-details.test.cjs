@@ -1,0 +1,54 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const read=f=>fs.readFileSync(require('node:path').join(__dirname,'..',f),'utf8');
+class Element {
+  constructor(tag){this.tag=tag;this.children=[];this.elements={discipline:{add(){}},competition_type:{add(){}}};this.dataset={};this.style={};}
+  get childElementCount(){return this.children.length}
+  append(...els){this.children.push(...els)}
+  add(el){this.append(el)}
+  setAttribute(k,v){this[k]=v}
+  replaceChildren(...els){this.children=els}
+  addEventListener(){}
+  querySelectorAll(s){return this.children.flatMap(e=>e instanceof Element?[e,...e.querySelectorAll(s)]:[])}
+  showModal(){this.open=true}
+  close(){this.open=false;this.onclose()}
+  focus(){}
+}
+test('real web script, detail dialog and existing permission gates with synthetic data',async()=>{
+ const nodes=new Map();
+ const element=id=>{if(!nodes.has(id))nodes.set(id,new Element('node'));return nodes.get(id)};
+ const ctx={URL,URLSearchParams,console,Option:class{},location:new URL('https://example.org/page?secret=x'),
+  history:{replaceState(a,b,url){ctx.location=new URL(url)}},saved:[],matchMedia:()=>({addEventListener(){}}),
+  document:{body:new Element('body'),getElementById:element,createElement:t=>new Element(t),querySelectorAll:()=>[],createTextNode:t=>t},
+  addEventListener(){},setTimeout,clearTimeout};
+ ctx.window=ctx;
+ vm.createContext(ctx);
+ const run=script=>vm.runInContext(script,ctx);
+ run(read('mobile/competitionInfo.js'));run(read('competition-details.js'));
+ const html=read('index.html');
+ const js=html.split('<script>').pop().split('</script>')[0];
+ new vm.Script(js);
+ run(js.slice(0,js.lastIndexOf('render();initCloud()')));
+ run(`events=[eventRow({id:'c1',legacy_key:'stable',title:'Test',discipline:'MTB XCO',categories:['U17','U19'],start_date:'2027-04-24',status:'scheduled',description:'Start U17: 10:00 | Nord\\nStart U19: 11:30 | Sud'})];
+ render=()=>detailsView.sync();db={from:()=>({upsert:async data=>{saved.push(data);return {error:null}}})};
+ detailsView.open(events[0],null);`);
+ const dialog=ctx.document.body.children.find(e=>e.id==='competitionSheet');
+ const elements=()=>dialog.querySelectorAll('*');
+ const enabled=()=>elements().filter(el=>el.tag==='select'&&!el.disabled);
+ assert.equal(elements().filter(e=>e.tag==='select').length,0);
+ elements().find(e=>e.textContent==='U19').onclick();
+ assert.match(ctx.location.href,/categorie=U19/);assert.doesNotMatch(ctx.location.href,/secret/);
+ assert.ok(elements().some(e=>e.textContent?.includes('11:30')));
+ assert.ok(!elements().some(e=>e.textContent?.includes('10:00')));
+ run("authorized=true;member={role:'member',member_id:'ana'};extended=true;detailsView.sync()");
+ assert.equal(enabled().length,1);
+ const select=enabled()[0]; select.value='interested';await select.onchange();
+ assert.equal(ctx.saved[0].race_id,'stable');assert.equal(ctx.saved[0].member_id,'ana');
+ assert.equal(ctx.saved[0].rsvp_other,'interested');
+ run("member={role:'admin',member_id:'vic'};detailsView.sync()");
+ assert.equal(enabled().length,4);
+ run("authorized=false;member=null;detailsView.sync()");
+ assert.equal(enabled().length,0);
+});
