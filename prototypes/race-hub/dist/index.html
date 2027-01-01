@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ro"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#122520">
+<title>Cupa Piatra Verde 2027 · 3PEAKS</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="race.js"></script>
+</head>
+<body>
+<header><div class="wrap row">
+<div class="brand"><svg viewBox="0 0 64 36" aria-hidden="true"><path fill="currentColor" d="M0 33 19 6l6 9-5 7-1-3-10 14zm16 0L38 1l21 32H48L38 17 27 33zm18 0 5-8 5 8z"/></svg>3PEAKS</div>
+<span class="divider"></span><span class="hub">Race Hub</span>
+<span class="demo">Demo</span><button class="outline" id="share"><i data-i="share"></i>Distribuie</button>
+</div></header>
+<main>
+<section class="hero"><div class="wrap">
+<div class="eyebrow"><span>MTB XCO</span> <b></b> CUPA CARPATILOR · ETAPA 1</div>
+<h1>Cupa Piatra Verde</h1>
+<div class="meta"><span><i data-i="calendar"></i>Sambata, 24 aprilie 2027</span><span><i data-i="pin"></i>Poiana Brasov, Brasov</span></div>
+<div class="actions"><button id="start" class="orange"><i data-i="flag"></i>Vezi startul meu</button><button id="save" class="ghost"><i data-i="plus"></i>Adauga in calendar</button></div>
+</div></section>
+<nav aria-label="Sectiuni competitie"><div class="wrap tabs">
+<button data-screen="program" aria-pressed="true"><i data-i="clock"></i>Program</button>
+<button data-screen="traseu"><i data-i="route"></i>Traseu</button>
+<button data-screen="rezultate"><i data-i="cup"></i>Rezultate</button>
+<button data-screen="info"><i data-i="info"></i>Info cursa</button>
+</div></nav>
+<div class="wrap pad">
+<div class="notice"><i data-i="change"></i><div><strong>Data modificata</strong> <span>Cursa s-a mutat de pe <s>8 mai</s> pe <b>24 aprilie 2027</b>.</span></div><button id="news">Detalii</button></div>
+<div id="workspace">
+<div class="grid" id="program">
+<section class="panel"><div class="head"><h2>Programul zilei</h2><div class="switch" aria-label="Categorie" role="group"><button data-cat="toate">Toate</button><button data-cat="U17">U17</button><button data-cat="U19">U19</button></div></div>
+<div class="sub"><i data-i="calendar"></i>24 aprilie 2027 <b></b> Ora Romaniei</div>
+<div id="timeline" aria-live="polite"></div></section>
+<aside class="panel"><div class="head"><h2>Traseu XCO</h2><button class="square" id="expand" aria-label="Mareste harta"><i data-i="expand"></i></button></div>
+<div id="smallmap"></div><div class="metrics"></div>
+<button class="outline wide" id="more"><i data-i="route"></i>Vezi traseul</button></aside>
+</div>
+<section id="traseu" hidden class="panel"><div class="head"><h2>Traseu XCO</h2><button class="outline" id="gpx"><i data-i="download"></i>GPX demo</button></div>
+<p class="muted">Circuit fictiv · versiunea 2 · 2 ianuarie 2027. Nu folosi traseul pentru navigatie.</p>
+<strong id="gate"></strong><div id="largemap"></div><div class="metrics"></div>
+<h3>Profil de altitudine</h3><div id="elevation"></div><p id="laps"></p>
+</section>
+<section id="rezultate" hidden class="panel"><div class="head"><h2>Rezultate simulate</h2><div class="switch"><button data-result="U17">U17</button><button data-result="U19">U19</button></div></div>
+<p class="muted">Cronometrarea oficiala nu este publicata. Acest exemplu foloseste sportivi fictivi.</p>
+<div class="head"><label for="lap">Clasament dupa turul</label><select id="lap"></select></div>
+<div id="results" aria-live="polite"></div></section>
+<section id="info" hidden class="panel"><h2>Info cursa</h2>
+<p>Aceasta editie este fictiva. Programul, traseul si rezultatele sunt exemple pentru testarea 3PEAKS.</p>
+<h3>Starturi si acces</h3><p>U17 · Poarta A, Poiana de Jos, langa centrul de concurs.<br>U19 · Poarta B, Poiana de Sus, langa zona tehnica.</p>
+<p>Inscrieri, regulament si parcare · neconfirmate.</p>
+<h3>Istoric si sursa</h3><p>24 decembrie 2026 · Organizatorul demonstrativ a mutat cursa din 8 mai pe 24 aprilie. Programul si traseul v2 au fost verificate pe 2 ianuarie 2027, ora 10:00, ora Romaniei.</p>
+<button class="outline" id="report">Semnaleaza o eroare</button><p id="feedback" aria-live="polite"></p>
+</section>
+</div>
+<footer><span>3PEAKS · Editie demonstrativa</span><button id="source">Sursa demo · Verificat 02.01.2027</button></footer>
+</div></main>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="head"><h2 id="modalTitle"></h2><button class="square" id="close" aria-label="Inchide"><i data-i="close"></i></button></div><div id="body"></div></dialog>
+</body></html>
