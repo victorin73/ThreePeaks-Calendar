@@ -1,6 +1,6 @@
 'use strict';
 // Created once. The existing calendar owns authorization, writes and refresh.
-function createCompetitionDetails({lookup, family, version}) {
+function createCompetitionDetails({lookup, family, version, editContent}) {
   const box = document.createElement('dialog');
   box.id = 'competitionSheet';
   box.setAttribute('aria-labelledby','sheetTitle');
@@ -87,6 +87,7 @@ function createCompetitionDetails({lookup, family, version}) {
       try { await navigator.clipboard.writeText(url);feedback.textContent='Link copiat'; }
       catch { const input=el('input');input.readOnly=true;input.value=url;feedback.replaceChildren(input);input.select(); }
     }));
+    if(editContent?.allowed())actions.append(button('Editeaza continutul',()=>editContent.open(c)));
     if (info.calendar()) actions.append(link('Google Calendar',info.calendar()));
     box.replaceChildren(top,hero,tabs,panel,members,actions,feedback);
     if (focus>=0) box.querySelectorAll('button,a,input,select')[focus]?.focus({preventScroll:true});

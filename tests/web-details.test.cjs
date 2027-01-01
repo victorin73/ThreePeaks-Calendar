@@ -13,6 +13,7 @@ class Element {
   addEventListener(){}
   querySelectorAll(s){return this.children.flatMap(e=>e instanceof Element?[e,...e.querySelectorAll(s)]:[])}
   showModal(){this.open=true}
+  remove(){this.removed=true}
   close(){this.open=false;this.onclose()}
   focus(){}
 }
@@ -26,7 +27,7 @@ test('real web script, detail dialog and existing permission gates with syntheti
  ctx.window=ctx;
  vm.createContext(ctx);
  const run=script=>vm.runInContext(script,ctx);
- run(read('mobile/competitionInfo.js'));run(read('competition-details.js'));
+ run(read('mobile/competitionInfo.js'));run(read('mobile/editorial.js'));run(read('editorial-form.js'));run(read('competition-details.js'));
  const html=read('index.html');
  const js=html.split('<script>').pop().split('</script>')[0];
  new vm.Script(js);
@@ -44,11 +45,32 @@ test('real web script, detail dialog and existing permission gates with syntheti
  assert.ok(!elements().some(e=>e.textContent?.includes('10:00')));
  run("authorized=true;member={role:'member',member_id:'ana'};extended=true;detailsView.sync()");
  assert.equal(enabled().length,1);
+ assert.ok(!elements().some(e=>e.textContent==='Editeaza continutul'));
  const select=enabled()[0]; select.value='interested';await select.onchange();
  assert.equal(ctx.saved[0].race_id,'stable');assert.equal(ctx.saved[0].member_id,'ana');
  assert.equal(ctx.saved[0].rsvp_other,'interested');
  run("member={role:'admin',member_id:'vic'};detailsView.sync()");
  assert.equal(enabled().length,4);
+ run("loadCalendar=async()=>{}; db.from=()=>({update(v){saved.push(v);return this},eq(){return this},is(){return this},select(){return this},async maybeSingle(){return {data:{id:'c1'}}}})");
+ elements().find(e=>e.textContent==='Editeaza continutul').onclick();
+ const editor=ctx.document.body.children.at(-1);
+ const fields=()=>editor.querySelectorAll('*');
+ assert.equal(fields().filter(e=>e.tag==='fieldset').length,2);
+ fields().find(e=>e.textContent==='+ Adauga start').onclick();
+ assert.equal(fields().filter(e=>e.tag==='fieldset').length,3);
+ fields().find(e=>e.textContent==='Previzualizeaza').onclick();
+ assert.ok(fields().some(e=>e.role==='alert'&&e.textContent.includes('Start 3')));
+ assert.equal(ctx.saved.length,1);
+ const wave=fields().filter(e=>e.tag==='fieldset').at(-1);
+ const inputs=wave.querySelectorAll('*').filter(e=>e.tag==='input');
+ for(const [i,v] of ['Elite','15:00','Finish'].entries()){inputs[i].value=v;inputs[i].oninput();}
+ fields().find(e=>e.textContent==='Previzualizeaza').onclick();
+ assert.equal(ctx.saved.length,1);
+ await fields().find(e=>e.textContent==='Publica in calendar').onclick();
+ assert.equal(ctx.saved.length,2);
+ assert.deepEqual(Object.keys(ctx.saved[1]),['description']);
+ assert.match(ctx.saved[1].description,/Start Elite: 15:00/);
+ assert.equal(run("replies.c1.Ana.rsvp_other"),'interested');
  run("authorized=false;member=null;detailsView.sync()");
  assert.equal(enabled().length,0);
 });
