@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import EditorialForm from './EditorialForm';
 import CompetitionDetails from './CompetitionDetails';
 import FrcReview from './FrcReview';
 import CalendarOverview, { dateKey, memberColor, shiftMonth } from './CalendarOverview';
@@ -92,7 +93,8 @@ function RaceEditor({ event, events, close, done }) {
       const query = editing
         ? (data ? table.update(data) : table.delete()).eq('id', event.id).eq('source', 'manual')
         : table.insert({ ...data, source: 'manual' });
-      const result = await query.select('id').single();
+      const guarded = editing && data ? require('./editorial').guard(query,event) : query;
+      const result = await guarded.select('id').single();
       if (result.error) throw result.error;
       done(data ? 'Competitie salvata' : 'Competitie stearsa');
     } catch (error) {
@@ -165,6 +167,7 @@ function Calendar() {
   const [months, setMonths] = useState(1);
   const [month, setMonth] = useState(() => new Date(Math.max(2027, new Date().getFullYear()), new Date().getFullYear() < 2027 ? 0 : new Date().getMonth(), 1));
   const [day, setDay] = useState(null);
+  const [editorial, setEditorial] = useState(null);
   const [detail, setDetail] = useState(null);
   const [showOverlaps, setShowOverlaps] = useState(false);
   const [error, setError] = useState('');
@@ -234,6 +237,7 @@ function Calendar() {
   }, []);
 
   useEffect(() => {
+    setEditorial(null);
     setEditor(null);
     setShowFrc(false);
     setDetail(null);
@@ -502,8 +506,13 @@ function Calendar() {
           refresh();
           Alert.alert(message);
         }} />}
-      <Modal visible={Boolean(detail) && !picker} animationType="slide" onRequestClose={() => setDetail(null)}>
+      {editorial && member?.role==='admin' && <EditorialForm event={editorial} role={member.role}
+        close={()=>setEditorial(null)} done={()=>{
+          setEditorial(null);setDetail(null);refresh();Alert.alert('Continut publicat');
+        }} />}
+      <Modal visible={Boolean(detail) && !picker && !editorial} animationType="slide" onRequestClose={() => setDetail(null)}>
         {detail && <CompetitionDetails key={detail.id} event={detail} close={() => setDetail(null)}
+          editContent={member?.role==='admin' && !saving && !refreshing ? ()=>setEditorial(detail) : null}
           family={participation(detail, false)} open={openLink}
           edit={member?.role === 'admin' && detail.source === 'manual' && !saving && !refreshing
             ? () => { setEditor(detail); setDetail(null); } : null} />}

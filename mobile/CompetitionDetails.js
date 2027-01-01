@@ -8,7 +8,7 @@ function Button({label, action, selected=false}) {
     style={[s.button, selected && s.selected]}><Text style={selected ? s.white : s.ink}>{label}</Text></Pressable>;
 }
 
-export default function CompetitionDetails({event, close, open, family, edit}) {
+export default function CompetitionDetails({event, close, open, family, edit, editContent}) {
   const [tab, change] = useState(0);
   const [category, choose] = useState(null);
   const info = describe(event);
@@ -50,6 +50,7 @@ export default function CompetitionDetails({event, close, open, family, edit}) {
         <Button label="Distribuie cursa" action={()=>Share.share({ message: info.share }).catch(()=>Alert.alert('Distribuire indisponibila'))} />
         {link('Google Calendar',calendar)}
       </View>
+      {editContent && <Button label="Editeaza continutul" action={editContent} selected />}
       {edit && <Button label="Editeaza competitia" action={edit} />}
     </ScrollView>
   </SafeAreaView>;
