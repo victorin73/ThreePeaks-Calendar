@@ -2,11 +2,11 @@
   "expo": {
     "name": "3PEAKS Calendar",
     "slug": "threepeaks-calendar",
-    "version": "0.4.2",
+    "version": "0.4.3",
     "scheme": "threepeakscalendar",
     "android": {
       "package": "ro.threepeaks.calendar",
-      "versionCode": 10,
+      "versionCode": 11,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#123d42"

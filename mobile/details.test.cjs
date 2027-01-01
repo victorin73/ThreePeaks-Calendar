@@ -17,7 +17,7 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
    const src=read(file);
    const {code}=babel.transformSync(src,{plugins:['@babel/plugin-transform-react-jsx','@babel/plugin-transform-modules-commonjs'],configFile:false,babelrc:false});
    const context={exports:{},React:{createElement:(type,props,...children)=>({type,props,children})},
-     require:id=>id==='./competitionInfo'?describe:new Proxy(mock,{get:(t,k)=>t[k]??k})};
+     require:id=>id==='./editorial'?require('./editorial'):id==='./competitionInfo'?describe:new Proxy(mock,{get:(t,k)=>t[k]??k})};
    vm.runInNewContext(code+suffix,context);
    return context;
  }
@@ -34,7 +34,7 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
  set('member',ana);
  const buttons=()=>detail().family.children[0].map(x=>x.props);
  assert.equal(buttons().filter(b=>!b.disabled).length,1);
- assert.equal(detail().edit,null);
+ assert.equal(detail().edit,null);assert.equal(detail().editContent,null);
  buttons().find(b=>!b.disabled).onPress();
  assert.equal(state[slots.indexOf('picker')].id,'ana');
  function action(name){
@@ -50,13 +50,17 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
  set('member',{role:'admin',member_id:'vic'});
  assert.equal(buttons().filter(b=>!b.disabled).length,4);
  assert.equal(typeof detail().edit,'function');
+ assert.equal(typeof detail().editContent,'function');
+ const form=compile('EditorialForm.js').exports.default;
+ assert.equal(form({event,role:'member'}),null);
  set('detail',{...event,source:'frc',status:'cancelled'});
- assert.equal(detail().edit,null);assert.ok(buttons().every(b=>b.disabled));
+ assert.equal(typeof detail().editContent,'function');assert.equal(detail().edit,null);assert.ok(buttons().every(b=>b.disabled));
  set('detail',event);set('member',ana);set('extended',false);
  await buttons().find(b=>!b.disabled).onPress();
  assert.equal(saved.length,2);
  assert.deepEqual(JSON.parse(JSON.stringify(saved[1].data)),{
    member_id:'ana',competition_id:'race',race_id:'stable',selected:true
  });
- const props=detail();i=state.length;assert.ok(component(props));
+ const props=detail();i=state.length;assert.ok(component(props));i=state.length;assert.ok(form({event,role:'admin'}));
 });
+
