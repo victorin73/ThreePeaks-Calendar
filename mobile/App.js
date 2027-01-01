@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import CompetitionDetails from './CompetitionDetails';
 import FrcReview from './FrcReview';
 import CalendarOverview, { dateKey, memberColor, shiftMonth } from './CalendarOverview';
 import { signIn, supabase } from './supabase';
@@ -126,6 +127,7 @@ function RaceEditor({ event, events, close, done }) {
             <Text style={draft[key] === value && styles.checkedText}>{statusNames[value] || value}</Text>
           </Pressable>)}</View> :
           <TextInput value={draft[key]} editable={!busy} accessibilityLabel={label} multiline={key === 'description'}
+            placeholder={key === 'description' ? 'Start U17: 10:00 | Poarta A\nGPX: https://...\nRezultate: https://...' : undefined}
             maxLength={key === 'title' ? 250 : undefined} autoCapitalize="none" autoCorrect={false}
             style={{ borderWidth: 1, borderColor: '#98adb1', borderRadius: 8, padding: 10, color: '#14343b', backgroundColor: 'white' }}
             onChangeText={value => setDraft(previous => ({ ...previous, [key]: value }))} />}
@@ -183,6 +185,7 @@ function Calendar() {
       if (calendar.error) throw calendar.error;
       if (current !== request.current) return;
       setEvents(calendar.data);
+      setDetail(previous => previous ? calendar.data.find(row => row.id === previous.id) || null : null);
       if (!userId) return;
       const profile = await supabase.from('family_users').select('member_id,role').eq('user_id', userId).maybeSingle();
       if (profile.error) throw profile.error;
@@ -233,6 +236,7 @@ function Calendar() {
   useEffect(() => {
     setEditor(null);
     setShowFrc(false);
+    setDetail(null);
     setMember(null);
     setNames(defaultNames);
     setRosterReady(false);
@@ -341,12 +345,26 @@ function Calendar() {
   const dayEvents = visibleDay ? filtered.filter(event => event.start_date <= day && day <= (event.end_date || event.start_date)) : [];
   const dayOverlap = dayEvents.filter(event => isActive(event) && participants(event).length).length > 1;
   const filterCount = Object.values(filters).filter(Boolean).length;
-  const destination = detail?.latitude != null && detail?.longitude != null &&
-    Math.abs(Number(detail.latitude)) <= 90 && Math.abs(Number(detail.longitude)) <= 180
-    ? encodeURIComponent(detail.latitude + ',' + detail.longitude) : null;
+  function participation(item, compact) {
+    return member && <View style={styles.people}>{Object.entries(names).map(([id, person]) => {
+      const reply = replyOf(item, id);
+      const going = reply.intent === 'going';
+      const disabled = refreshing || saving || !isActive(item) || (member.role !== 'admin' && member.member_id !== id);
+      if (compact && reply.intent === 'none' && !reply.registered && id !== member.member_id) return null;
+      const label = person + (reply.intent === 'none' ? (disabled ? '' : ' +') : ' · ' + answers[reply.intent])
+        + (reply.registered ? ' · Inscris' : '');
+      return <Pressable key={id} accessibilityRole="button" accessibilityLabel={label + ', ' + item.title}
+        accessibilityState={{ disabled }} disabled={disabled}
+        onPress={() => extended ? setPicker({ item, id, reply }) :
+          saveReply(item, id, { intent: going ? 'none' : 'going', registered: false })}
+        style={[styles.chip, going && { backgroundColor: memberColor(id, names) }, disabled && styles.disabled]}>
+        <Text style={going ? styles.checkedText : null}>{label}</Text>
+      </Pressable>;
+    })}</View>;
+  }
 
   function openLink(url) {
-    Linking.openURL(url).catch(() => setError('Linkul nu s-a putut deschide.'));
+    Linking.openURL(url).catch(() => Alert.alert('Linkul nu s-a putut deschide.'));
   }
 
   function chip(label, checked, onPress, key = label) {
@@ -456,21 +474,7 @@ function Calendar() {
             </Pressable>
             <Text>{[item.discipline, item.location].filter(Boolean).join(' · ')}</Text>
             {!isActive(item) && <Text style={styles.error}>{item.status === 'cancelled' ? 'Anulata' : 'Amanata'}</Text>}
-            {member && <View style={styles.people}>{Object.entries(names).map(([id, person]) => {
-              const reply = replyOf(item, id);
-              const going = reply.intent === 'going';
-              const disabled = refreshing || saving || !isActive(item) || (member.role !== 'admin' && member.member_id !== id);
-              if (view === 'Lista' && reply.intent === 'none' && !reply.registered && id !== member.member_id) return null;
-              const label = person + (reply.intent === 'none' ? (disabled ? '' : ' +') : ' · ' + answers[reply.intent])
-                + (reply.registered ? ' · Inscris' : '');
-              return <Pressable key={id} accessibilityRole="button" accessibilityLabel={label + ', ' + item.title}
-                accessibilityState={{ disabled }} disabled={disabled}
-                onPress={() => extended ? setPicker({ item, id, reply }) :
-                  saveReply(item, id, { intent: going ? 'none' : 'going', registered: false })}
-                style={[styles.chip, going && { backgroundColor: memberColor(id, names) }, disabled && styles.disabled]}>
-                <Text style={going ? styles.checkedText : null}>{label}</Text>
-              </Pressable>;
-            })}</View>}
+            {participation(item, view === 'Lista')}
           </View>
         )} />
       {picker && member && <Modal transparent animationType="fade" onRequestClose={() => !saving && setPicker(null)}>
@@ -498,25 +502,11 @@ function Calendar() {
           refresh();
           Alert.alert(message);
         }} />}
-      <Modal visible={Boolean(detail)} animationType="slide" onRequestClose={() => setDetail(null)}>
-        {detail && <SafeAreaView style={styles.screen}>
-          <ScrollView contentContainerStyle={styles.detail}>
-            <Text style={styles.title}>{detail.title}</Text>
-            <Text>{[detail.start_date, detail.end_date !== detail.start_date && detail.end_date].filter(Boolean).join(' – ')}</Text>
-            <Text>{[detail.discipline, detail.competition_type, detail.location].filter(Boolean).join(' · ')}</Text>
-            <Text>{detail.description?.replace(mapLine, '').replace(/<[^>]*>/g, ' ').trim() || 'Program nepublicat'}</Text>
-            {destination && <View style={styles.controls}>
-              {chip('Google Maps', false, () => openLink('https://www.google.com/maps/dir/?api=1&destination=' + destination))}
-              {chip('Waze', false, () => openLink('https://waze.com/ul?ll=' + destination + '&navigate=yes'))}
-            </View>}
-            {/^https?:\/\//i.test(detail.source_url ?? '') && chip('Sursa oficiala', false, () =>
-              openLink(detail.source_url))}
-            {detail.description?.match(mapLine) && chip('Navigatie', false, () => openLink(detail.description.match(mapLine)[1]))}
-            {member?.role === 'admin' && detail.source === 'manual' && !saving && !refreshing &&
-              chip('Editeaza competitia', true, () => { setEditor(detail); setDetail(null); })}
-            {chip('Inchide', false, () => setDetail(null))}
-          </ScrollView>
-        </SafeAreaView>}
+      <Modal visible={Boolean(detail) && !picker} animationType="slide" onRequestClose={() => setDetail(null)}>
+        {detail && <CompetitionDetails key={detail.id} event={detail} close={() => setDetail(null)}
+          family={participation(detail, false)} open={openLink}
+          edit={member?.role === 'admin' && detail.source === 'manual' && !saving && !refreshing
+            ? () => { setEditor(detail); setDetail(null); } : null} />}
       </Modal>
     </SafeAreaView>
   );
@@ -564,3 +554,4 @@ const styles = StyleSheet.create({
   checkedText: { color: '#fff' },
   disabled: { opacity: 0.62 },
 });
+
