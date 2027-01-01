@@ -52,5 +52,11 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
  assert.equal(typeof detail().edit,'function');
  set('detail',{...event,source:'frc',status:'cancelled'});
  assert.equal(detail().edit,null);assert.ok(buttons().every(b=>b.disabled));
+ set('detail',event);set('member',ana);set('extended',false);
+ await buttons().find(b=>!b.disabled).onPress();
+ assert.equal(saved.length,2);
+ assert.deepEqual(JSON.parse(JSON.stringify(saved[1].data)),{
+   member_id:'ana',competition_id:'race',race_id:'stable',selected:true
+ });
  const props=detail();i=state.length;assert.ok(component(props));
 });
