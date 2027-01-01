@@ -18,3 +18,14 @@ button.competitionTitle{background:none;color:#10584d;text-align:left;padding:4p
 #competitionSheet input[type=checkbox]{width:21px;height:21px}
 #competitionSheet input[readonly]{width:100%}
 @media(max-width:500px){#competitionSheet{padding:12px}#competitionSheet .sheetRow{gap:5px}#competitionSheet button,#competitionSheet a{padding:8px;font-size:14px}#competitionSheet .sheetMember strong{width:100%}}
+
+.editorialDialog{width:min(720px,95vw);max-height:92dvh;background:#f3f6f5;color:#142d27;border:0;border-radius:18px;padding:20px;overflow-wrap:anywhere;font:16px/1.5 system-ui}
+.editorialDialog::backdrop{background:#071d1988}
+.editorialDialog h2,.editorialDialog h3{margin:12px 0}
+.editorialDialog label,.editorialDialog a{display:block;min-width:0;margin:6px 0;padding:0;font-weight:600}
+.editorialDialog fieldset,.editorialLinks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;min-width:0;border:0;padding:12px;background:white;border-radius:12px;margin:10px 0}
+.editorialDialog input,.editorialDialog textarea{width:100%;padding:10px;border:1px solid #9db6ac;border-radius:8px;font:inherit;box-sizing:border-box}
+.editorialDialog button{margin:6px 6px 6px 0;min-height:44px;background:#006b62;color:white;border:0;padding:10px;border-radius:9px}
+.editorialDialog button:disabled{opacity:.6}
+.editorialDialog p{white-space:pre-line}
+.editorialDialog [role=alert]{color:#a53614}
