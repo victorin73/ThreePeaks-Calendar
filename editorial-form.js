@@ -1,6 +1,6 @@
 'use strict';
-function editCompetitionContent({event,role,db,updated}) {
-  if(role()!=='admin')return;
+function editCompetitionContent({event,role,db,updated,submitProposal}) {
+  if(role()!==(submitProposal?'editor':'admin'))return;
   const model=window.calendarEditorial;
   const draft=model.read(event);
   const dialog=document.createElement('dialog');
@@ -35,7 +35,7 @@ function editCompetitionContent({event,role,db,updated}) {
     dialog.replaceChildren();
     node('h2',preview?'Previzualizare':'Editeaza continutul',dialog);
     node('strong',event.title+' · '+competitionInfo(event).interval,dialog);
-    node('p','Continut vizibil in calendar. Nu include date private.',dialog);
+    node('p',submitProposal?'Propunerea va fi verificata de administrator.':'Continut vizibil in calendar. Nu include date private.',dialog);
     const message=node('p','',dialog);
     message.setAttribute('role','alert');
     function fail(e){message.textContent=e.message; dialog.scrollTop=0;}
@@ -49,11 +49,16 @@ function editCompetitionContent({event,role,db,updated}) {
         const a=node('a',label+' · '+draft.links[key].trim(),dialog);
         a.href=draft.links[key].trim();a.target='_blank';a.rel='noopener noreferrer';
       }
-      const publish=button('Publica in calendar',async()=>{
+      const publish=button(submitProposal?'Trimite spre aprobare':'Publica in calendar',async()=>{
         if(busy)return;
         busy=true;publish.disabled=back.disabled=true;
         let description;
-        try {description=await model.publish(db,role(),event,draft);}
+        try {
+          if(submitProposal){
+            description=model.encode(event,draft);
+            await submitProposal(description);
+          }else description=await model.publish(db,role(),event,draft);
+        }
         catch(e){fail(e);return;}
         finally{busy=false;publish.disabled=back.disabled=false;}
         dialog.close();
