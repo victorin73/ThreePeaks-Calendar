@@ -30,13 +30,15 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
  function detail(){return render().children.at(-1).children[0].props}
  render();set('events',[event]);set('detail',event);set('extended',true);
  assert.equal(detail().family,null);
- const ana={role:'member',member_id:'ana'};
- set('member',ana);
+ assert.equal(Object.keys(state[slots.indexOf('names')]).length,0);
+ set('names',{one:'Example',two:'Two',three:'Three',owner:'Owner'});
+ const child={role:'member',member_id:'one'};
+ set('member',child);
  const buttons=()=>detail().family.children[0].map(x=>x.props);
  assert.equal(buttons().filter(b=>!b.disabled).length,1);
  assert.equal(detail().edit,null);assert.equal(detail().editContent,null);
  buttons().find(b=>!b.disabled).onPress();
- assert.equal(state[slots.indexOf('picker')].id,'ana');
+ assert.equal(state[slots.indexOf('picker')].id,'one');
  function action(name){
    const picker=render().children.find(c=>c?.props?.transparent);
    const visit=x=>Array.isArray(x)?x.map(visit).find(Boolean):
@@ -45,9 +47,9 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
  }
  action('Ma intereseaza');action('Marcheaza ca inscris');await action('Salveaza');
  assert.equal(saved.length,1);
- assert.deepEqual(JSON.parse(JSON.stringify(saved[0])),{table:'race_selections',data:{race_id:'stable',competition_id:'race',member_id:'ana',selected:false,rsvp_other:'interested',registered:true}});
+ assert.deepEqual(JSON.parse(JSON.stringify(saved[0])),{table:'race_selections',data:{race_id:'stable',competition_id:'race',member_id:'one',selected:false,rsvp_other:'interested',registered:true}});
  assert.ok(buttons().some(b=>b.accessibilityLabel.includes('Ma intereseaza · Inscris')));
- set('member',{role:'admin',member_id:'vic'});
+ set('member',{role:'admin',member_id:'owner'});
  assert.equal(buttons().filter(b=>!b.disabled).length,4);
  assert.equal(typeof detail().edit,'function');
  assert.equal(typeof detail().editContent,'function');
@@ -55,12 +57,25 @@ test('real calendar and details JSX with stub hooks, family permissions and RSVP
  assert.equal(form({event,role:'member'}),null);
  set('detail',{...event,source:'frc',status:'cancelled'});
  assert.equal(typeof detail().editContent,'function');assert.equal(detail().edit,null);assert.ok(buttons().every(b=>b.disabled));
- set('detail',event);set('member',ana);set('extended',false);
+ set('detail',event);set('member',child);set('extended',false);
  await buttons().find(b=>!b.disabled).onPress();
  assert.equal(saved.length,2);
  assert.deepEqual(JSON.parse(JSON.stringify(saved[1].data)),{
-   member_id:'ana',competition_id:'race',race_id:'stable',selected:true
+   member_id:'one',competition_id:'race',race_id:'stable',selected:true
  });
+ const effects=[];
+ mock.useEffect=fn=>effects.push(fn);
+ let authChanged;
+ mock.supabase.auth={onAuthStateChange:fn=>{authChanged=fn;return {data:{subscription:{unsubscribe(){}}}}},stopAutoRefresh(){}};
+ mock.AppState={addEventListener:()=>({remove(){}})};
  const props=detail();i=state.length;assert.ok(component(props));i=state.length;assert.ok(form({event,role:'admin'}));
+ const dispose=effects[0]();
+ authChanged('SIGNED_IN',{user:{id:'local'}});
+ set('member',child);set('names',{one:'Example'});set('selections',{race:true});set('nameDraft','Example');
+ authChanged('SIGNED_OUT',null);
+ assert.equal(state[slots.indexOf('member')],null);
+ assert.equal(state[slots.indexOf('nameDraft')],'');
+ for(const key of ['names','selections'])assert.equal(Object.keys(state[slots.indexOf(key)]).length,0);
+ dispose();
 });
 

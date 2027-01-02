@@ -1,7 +1,7 @@
 name: Build Android test APK
 on:
   push:
-    branches: [android-mvp, feature/android-frc-refresh, feature/android-competition-details, feature/android-editorial]
+    branches: [android-mvp, feature/android-frc-refresh, feature/android-competition-details, feature/android-editorial, feature/android-family-privacy]
   workflow_dispatch:
 
 permissions:
