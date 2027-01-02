@@ -29,3 +29,6 @@ button.competitionTitle{background:none;color:#10584d;text-align:left;padding:4p
 .editorialDialog button:disabled{opacity:.6}
 .editorialDialog p{white-space:pre-line}
 .editorialDialog [role=alert]{color:#a53614}
+.editorialDialog select{width:100%;padding:10px;font:inherit}
+.editorialDialog article{padding:14px;background:white;border-radius:12px;margin:12px 0}
+.editorialDialog pre{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;background:#eef3f5;padding:10px}
