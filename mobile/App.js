@@ -8,7 +8,6 @@ import FrcReview from './FrcReview';
 import CalendarOverview, { dateKey, memberColor, shiftMonth } from './CalendarOverview';
 import { signIn, supabase } from './supabase';
 
-const defaultNames = { vic: 'Vic', cata: 'Cata', mihai: 'Mihai', ana: 'Ana' };
 const selectionKey = (competitionId, member) => competitionId + '|' + member;
 const isActive = event => !['cancelled', 'postponed'].includes(event.status);
 
@@ -151,7 +150,7 @@ function Calendar() {
   const [editor, setEditor] = useState(null);
   const [session, setSession] = useState(null);
   const [member, setMember] = useState(null);
-  const [names, setNames] = useState(defaultNames);
+  const [names, setNames] = useState({});
   const [rosterReady, setRosterReady] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [events, setEvents] = useState([]);
@@ -178,6 +177,24 @@ function Calendar() {
   const request = useRef(0);
   const userId = session?.user.id;
 
+  const accountRef = useRef(null);
+  const clearFamily = useCallback(() => {
+    setEditorial(null);
+    setEditor(null);
+    setShowFrc(false);
+    setDraftFilters({});
+    setShowProfile(false);
+    setShowOverlaps(false);
+    setMember(null);
+    setNames({});
+    setRosterReady(false);
+    setNameDraft('');
+    setPicker(null);
+    setExtended(false);
+    setFilters({});
+    setShowFilters(false);
+    setSelections({});
+  }, []);
   const refresh = useCallback(async () => {
     if (savingRef.current) return;
     const current = ++request.current;
@@ -193,37 +210,53 @@ function Calendar() {
       const profile = await supabase.from('family_users').select('member_id,role').eq('user_id', userId).maybeSingle();
       if (profile.error) throw profile.error;
       if (current !== request.current) return;
-      setMember(profile.data);
-      if (!profile.data) return;
+      if (!profile.data || !['admin','member'].includes(profile.data.role)) {
+        clearFamily();
+        return;
+      }
       const roster = await supabase.rpc('calendar_family_members');
       if (current !== request.current) return;
-      if (!roster.error) {
-        setRosterReady(true);
-        setNames({ ...defaultNames, ...Object.fromEntries(roster.data.map(row => [row.member_id, row.display_name])) });
-      } else if (roster.error.code !== 'PGRST202') {
-        throw roster.error;
-      }
+      if (roster.error || !roster.data?.some(row => row.member_id === profile.data.member_id))
+        throw Error('Lista familiei este indisponibila.');
+      const profiles = Object.fromEntries(roster.data.map(row => [row.member_id, row.display_name]));
       const columns = 'race_id,competition_id,member_id,selected';
       let choices = await supabase.from('race_selections').select(columns + ',rsvp_other,registered');
       const available = !['42703','PGRST204'].includes(choices.error?.code);
       if (!available) choices = await supabase.from('race_selections').select(columns);
       if (current !== request.current) return;
-      setExtended(available);
+
       if (choices.error) throw choices.error;
       if (current !== request.current) return;
+      setMember(profile.data);
+      setRosterReady(true);
+      setNames(profiles);
+      setExtended(available);
       const legacyIds = new Map(calendar.data.filter(event => event.legacy_key).map(event => [event.legacy_key, event.id]));
-      setSelections(Object.fromEntries(choices.data.map(row => [
+      setSelections(Object.fromEntries(choices.data.filter(row => Object.prototype.hasOwnProperty.call(profiles,row.member_id)).map(row => [
         selectionKey(row.competition_id ?? legacyIds.get(row.race_id) ?? row.race_id, row.member_id), readReply(row),
       ])));
     } catch (problem) {
-      if (current === request.current) setError(problem.message);
+      if (current === request.current) { clearFamily(); setError(problem.message); }
     } finally {
       if (current === request.current) setRefreshing(false);
     }
-  }, [userId]);
+  }, [userId, clearFamily]);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
+      const id = next?.user.id ?? null;
+      if (accountRef.current !== id) {
+        accountRef.current = id;
+        request.current++;
+        savingRef.current = false;
+        setSaving(false);
+        clearFamily();
+        setDetail(null);
+        setEvents([]);
+        setError('');
+      }
+      setSession(next);
+    });
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') supabase.auth.startAutoRefresh();
       else supabase.auth.stopAutoRefresh();
@@ -234,25 +267,17 @@ function Calendar() {
       appState.remove();
       supabase.auth.stopAutoRefresh();
     };
-  }, []);
+  }, [clearFamily]);
 
   useEffect(() => {
-    setEditorial(null);
-    setEditor(null);
-    setShowFrc(false);
+    clearFamily();
     setDetail(null);
-    setMember(null);
-    setNames(defaultNames);
-    setRosterReady(false);
-    setNameDraft('');
-    setPicker(null);
-    setExtended(false);
-    setFilters({});
-    setShowFilters(false);
-    setSelections({});
     refresh();
-    return () => { request.current++; };
-  }, [refresh]);
+    const active = AppState.addEventListener('change', state => {
+      if (state === 'active' && accountRef.current === (userId ?? null)) refresh();
+    });
+    return () => { request.current++; active.remove(); };
+  }, [refresh, clearFamily, userId]);
 
   async function saveReply(event, memberId, reply) {
     if (savingRef.current || refreshing || !isActive(event) ||
@@ -276,12 +301,12 @@ function Calendar() {
     } catch (problem) {
       if (generation === request.current) Alert.alert('Participarea nu a fost salvata', problem.message);
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (generation === request.current) { savingRef.current = false; setSaving(false); }
     }
   }
 
   async function rename() {
+    const generation = request.current;
     const name = nameDraft.trim();
     if (!member || !name || savingRef.current || refreshing) return;
     savingRef.current = true;
@@ -289,14 +314,14 @@ function Calendar() {
     setError('');
     try {
       const { error: renameError } = await supabase.rpc('calendar_set_display_name', { new_name: name });
+      if (generation !== request.current) return;
       if (renameError) throw renameError;
       setNames(previous => ({ ...previous, [member.member_id]: name }));
       setNameDraft('');
     } catch (problem) {
-      setError(problem.message);
+      if (generation === request.current) setError(problem.message);
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (generation === request.current) { savingRef.current = false; setSaving(false); }
     }
   }
 
@@ -414,7 +439,7 @@ function Calendar() {
           <Text style={styles.link}>Profil</Text>
         </Pressable>}
         </View>
-        {session && !member && !refreshing && !error && <Text style={styles.onDark}>Contul asteapta activarea profilului.</Text>}
+        {session && !member && !refreshing && !error && <Text style={styles.onDark}>Calendar public</Text>}
         {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
         {member && rosterReady && showProfile && <View style={styles.nameRow}>
           <TextInput value={nameDraft} onChangeText={setNameDraft} maxLength={32}
